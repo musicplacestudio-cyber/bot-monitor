@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Монитор ботов</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background:#141414; color:#e4e4e4; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  margin:0; font-size:15px; }
+.wrap { max-width:760px; margin:0 auto; padding:10px 12px 40px; }
+h1 { font-size:18px; margin:6px 0 2px; }
+.dim { color:#8a8a8a; font-size:12px; }
+.tabs { display:flex; gap:6px; overflow-x:auto; padding:8px 0; position:sticky; top:0;
+  background:#141414; z-index:5; }
+.tabs button { background:#252526; color:#8a8a8a; border:1px solid #3a3a3f; border-radius:8px;
+  padding:8px 14px; font-size:14px; white-space:nowrap; }
+.tabs button.on { background:#2d2d30; color:#4fc3f7; border-color:#4fc3f7; }
+.card { background:#1e1e1e; border:1px solid #3a3a3f; border-radius:10px; padding:10px 12px; margin:8px 0; }
+.card h2 { font-size:15px; margin:0 0 6px; }
+.row { display:flex; justify-content:space-between; gap:8px; padding:2px 0; font-size:13.5px; }
+.row .k { color:#8a8a8a; } .row .v { text-align:right; font-variant-numeric:tabular-nums; }
+.pos { background:#141414; border:1px solid #3a3a3f; border-radius:8px; padding:6px 8px; margin:4px 0; font-size:13px; }
+.up { color:#4caf50; } .dn { color:#ef5350; } .acc { color:#4fc3f7; } .warn { color:#ffd54f; }
+.pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; border:1px solid #3a3a3f; }
+.pill.long { color:#4caf50; } .pill.short { color:#ef5350; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums; }
+th { text-align:left; color:#8a8a8a; font-weight:500; padding:4px 6px; border-bottom:1px solid #3a3a3f; }
+td { padding:4px 6px; border-bottom:1px solid #26262a; }
+tr:last-child td { border-bottom:none; }
+.scrollx { overflow-x:auto; }
+pre { background:#141414; border:1px solid #3a3a3f; border-radius:8px; padding:8px;
+  overflow-x:auto; font-size:11.5px; line-height:1.45; margin:4px 0; white-space:pre-wrap; }
+.meta { display:flex; justify-content:space-between; align-items:center; }
+</style></head><body>
+<div id="lockscreen" style="position:fixed;inset:0;background:#141414;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;"><h1 style="font-size:20px;margin:0">Монитор ботов</h1><div class="dim">данные в файле зашифрованы · введите пароль</div><input type="password" id="pass" placeholder="пароль" style="background:#1e1e1e;color:#e4e4e4;border:1px solid #3a3a3f;border-radius:8px;padding:10px 14px;font-size:16px;width:220px;text-align:center" onkeydown="if(event.key==='Enter')unlock()"><button onclick="unlock()" style="background:#2d2d30;color:#4fc3f7;border:1px solid #4fc3f7;border-radius:8px;padding:10px 26px;font-size:15px">Открыть</button><div id="lockerr" style="color:#ef5350;font-size:13px;min-height:18px"></div><div class="dim" style="position:fixed;bottom:14px">сгенерировано: 08.12.2026 14:52</div></div>
+<div class="wrap" id="app" style="display:none">
+<h1>Терминал мониторинга <span class="dim">bots</span></h1>
+<div class="meta"><span class="dim" id="updated">—</span><span class="dim" id="totalpnl"></span></div>
+<div class="tabs" id="tabs"></div>
+<div id="cards"></div>
+<div id="panel"></div>
+<script>
+const BOT_IDS = ["displaced","movers"];
+let DATA = null;
+
+function fmt(x, d) { if (x===null||x===undefined) return "—";
+  return Number(x).toFixed(d===undefined?2:d); }
+function sgn(x) { return x>0 ? "up" : (x<0 ? "dn" : "dim"); }
+function sgnc(x) { return x>0 ? "+" : ""; }
+
+function ageText(s) {
+  if (s===null) return "нет данных";
+  if (s<90) return Math.round(s)+" с назад";
+  if (s<5400) return Math.round(s/60)+" мин назад";
+  if (s<172800) return (s/3600).toFixed(1)+" ч назад";
+  return (s/86400).toFixed(1)+" сут назад";
+}
+function ageColor(s) { return (s===null) ? "dim" : (s>3600 ? "warn" : "dim"); }
+
+function equity(deals) { let c=0, out=[]; for (const d of deals){ c+=Number(d.pnl||0); out.push(c);} return out; }
+
+function drawSVG(series) {
+  // series: [{color, pts:[v...]}]
+  const W = Math.min(document.body.clientWidth-24, 736), H = 220;
+  const m = {l:52, r:8, t:8, b:18};
+  const gw = W-m.l-m.r, gh = H-m.t-m.b;
+  let ymax=0, ymin=0, nmax=1;
+  for (const s of series) for (const v of s.pts){ ymax=Math.max(ymax,v); ymin=Math.min(ymin,v); nmax=Math.max(nmax,s.pts.length);}
+  if (!series.length) return '<div class="dim">нет закрытых сделок</div>';
+  const pad = 0.06*(ymax-ymin+1); ymin-=pad; ymax+=pad;
+  const X = i => m.l + gw*(i/Math.max(1,nmax));
+  const Y = v => m.t + gh*(1-(v-ymin)/(ymax-ymin));
+  let svg = '<svg viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" preserveAspectRatio="none" style="background:#141414;border:1px solid #3a3a3f;border-radius:8px">';
+  for (let k=0;k<5;k++){ const v=ymin+(ymax-ymin)*k/4, y=Y(v);
+    svg += '<line x1="'+m.l+'" y1="'+y+'" x2="'+(m.l+gw)+'" y2="'+y+'" stroke="#232326"/>';
+    svg += '<text x="'+(m.l-5)+'" y="'+(y+4)+'" text-anchor="end" font-size="10" fill="#8a8a8a">'+v.toFixed(0)+'$</text>'; }
+  for (const s of series) {
+    let prev=null;
+    for (let i=0;i<s.pts.length;i++){ const x=X(i+1), y=Y(s.pts[i]);
+      if (prev) svg += '<line x1="'+prev[0]+'" y1="'+prev[1]+'" x2="'+x+'" y2="'+y+'" stroke="'+s.color+'" stroke-width="2"/>';
+      prev=[x,y]; }
+  }
+  svg += '</svg>';
+  return svg;
+}
+</script>
+<script>
+
+function card(bid, b) {
+  const mm = b.metrics;
+  let posHtml = '<div class="row"><span class="k">позиции</span><span class="v">нет</span></div>';
+  if (b.positions.length) {
+    posHtml = b.positions.map(p =>
+      '<div class="pos"><span class="pill '+(p.side==='L'?'long':'short')+'">'+(p.side==='L'?'Long':'Short')+'</span> '
+      + p.symbol+' · вход '+fmt(p.entry,6)+' · стоп '+(p.stop===null?'—':fmt(p.stop,6))+' · w '+fmt(p.w,3)+' · qty '+fmt(p.qty,6)+'</div>').join('');
+  }
+  const tot = mm.n ? sgnc(mm.sum_pnl)+fmt(mm.sum_pnl)+'$' : '—';
+  const totCls = mm.n ? sgn(mm.sum_pnl) : 'dim';
+  return '<div class="card"><h2 style="color:'+b.color+'">'+b.label+'</h2>'
+    + '<div class="row"><span class="k">активность</span><span class="v '+ageColor(b.age_sec)+'">'+ageText(b.age_sec)+'</span></div>'
+    + posHtml
+    + '<div class="row"><span class="k">сделок закрыто</span><span class="v">'+(mm.n||0)+'</span></div>'
+    + '<div class="row"><span class="k">PnL всего</span><span class="v '+totCls+'">'+tot+'</span></div>'
+    + '<div class="row"><span class="k">PF / win%</span><span class="v">'+(mm.n ? fmt(mm.pf)+' / '+fmt(mm.win_pct,1)+'%' : '—')+'</span></div>'
+    + '<div class="row"><span class="k">макс. просадка</span><span class="v">'+(mm.n ? fmt(mm.mdd)+'$' : '—')+'</span></div></div>';
+}
+
+function panelCurve() {
+  const series = [];
+  for (const bid of BOT_IDS) {
+    const b = DATA.bots[bid];
+    if (b.deals.length) series.push({color:b.color, pts:equity(b.deals)});
+  }
+  const all = BOT_IDS.flatMap(bid => DATA.bots[bid].deals);
+  if (all.length) series.push({color:'#ffd54f', pts:equity(all)});
+  let html = drawSVG(series);
+  const legend = series.map(s=>{
+    const last = s.pts[s.pts.length-1];
+    const name = s.color==='#ffd54f' ? 'Сумма обоих'
+      : (s.color===DATA.bots.displaced.color ? DATA.bots.displaced.label : DATA.bots.movers.label);
+    return '<span class="'+sgn(last)+'">'+name+': '+sgnc(last)+fmt(last)+'$</span>';
+  }).join(' &nbsp; ');
+  return html + '<div class="dim" style="margin-top:6px">'+legend+'</div>';
+}
+
+function panelDeals() {
+  let rows = [];
+  for (const bid of BOT_IDS) for (const d of DATA.bots[bid].deals) rows.push([bid,d]);
+  rows = rows.slice(-200).reverse();
+  let html = '<div class="card"><h2>Сделки (последние '+rows.length+')</h2><div class="scrollx"><table>'
+    + '<tr><th>бот</th><th>время</th><th>монета</th><th>ст.</th><th>вход</th><th>выход</th><th>кол-во</th><th>PnL $</th><th>PnL %</th><th>прич.</th></tr>';
+  for (const [bid,d] of rows) {
+    const cls = Number(d.pnl)>0 ? 'up' : 'dn';
+    html += '<tr><td class="dim">'+(bid==='displaced'?'disp':'movers')+'</td><td>'+d.ts+'</td>'
+      + '<td>'+d.symbol+'</td><td>'+(d.side==='L'?'L':'S')+'</td>'
+      + '<td>'+fmt(d.p_in,6)+'</td><td>'+fmt(d.p_out,6)+'</td><td>'+fmt(d.qty,6)+'</td>'
+      + '<td class="'+cls+'">'+sgnc(d.pnl)+fmt(d.pnl)+'</td>'
+      + '<td class="'+cls+'">'+(d.pnl_pct===null?'—':sgnc(d.pnl_pct)+fmt(d.pnl_pct,2)+'%')+'</td>'
+      + '<td class="dim">'+(d.reason||'')+'</td></tr>';
+  }
+  return html+'</table></div></div>';
+}
+
+function panelAna() {
+  let html = '';
+  for (const bid of BOT_IDS.concat(['TOTAL'])) {
+    const mm = bid==='TOTAL' ? DATA.total_metrics : DATA.bots[bid].metrics;
+    const title = bid==='TOTAL' ? 'Сумма по обоим ботам' : DATA.bots[bid].label;
+    if (!mm.n) { html += '<div class="card"><h2>'+title+'</h2><div class="dim">сделок нет</div></div>'; continue; }
+    html += '<div class="card"><h2>'+title+'</h2>'
+      + '<div class="row"><span class="k">сделок / win%</span><span class="v">'+mm.n+' / '+fmt(mm.win_pct,1)+'%</span></div>'
+      + '<div class="row"><span class="k">PF</span><span class="v">'+(mm.pf===null?'∞ (нет лоссов)':fmt(mm.pf))+'</span></div>'
+      + '<div class="row"><span class="k">сумма PnL</span><span class="v '+sgn(mm.sum_pnl)+'">'+sgnc(mm.sum_pnl)+fmt(mm.sum_pnl)+'$</span></div>'
+      + '<div class="row"><span class="k">средняя / медиана</span><span class="v">'+sgnc(mm.avg_pnl)+fmt(mm.avg_pnl,3)+'$ / '+sgnc(mm.median_pnl)+fmt(mm.median_pnl,3)+'$</span></div>'
+      + '<div class="row"><span class="k">лучший / худший</span><span class="v"><span class="up">'+sgnc(mm.best)+fmt(mm.best)+'</span> / <span class="dn">'+fmt(mm.worst)+'</span></span></div>'
+      + '<div class="row"><span class="k">макс. просадка</span><span class="v dn">-'+fmt(mm.mdd)+'$</span></div></div>';
+  }
+  for (const bid of BOT_IDS) {
+    const bs = DATA.bots[bid].by_symbol;
+    if (!bs.length) continue;
+    html += '<div class="card"><h2>По монетам — '+DATA.bots[bid].label+'</h2><div class="scrollx"><table>'
+      + '<tr><th>монета</th><th>сделок</th><th>win%</th><th>PnL $</th><th>PF</th></tr>';
+    for (const s of bs) {
+      html += '<tr><td>'+s.symbol+'</td><td>'+s.n+'</td><td>'+fmt(s.win_pct,1)+'%'</n+'      + '<td class="'+sgn(s.sum_pnl)+'">'+sgnc(s.sum_pnl)+fmt(s.sum_pnl)+'</td>'
+        + '<td>'+(s.pf===null?'∞':fmt(s.pf))+'</td></tr>';
+    }
+    html += '</table></div></div>';
+  }
+  return html;
+}
+
+function panelCfg() {
+  let html = '';
+  for (const bid of BOT_IDS) {
+    const cfg = DATA.bots[bid].config;
+    html += '<div class="card"><h2 style="color:'+DATA.bots[bid].color+'">'+DATA.bots[bid].label+' — настройки</h2>';
+    const keys = Object.keys(cfg);
+    if (!keys.length) { html += '<div class="dim">config не найден</div>'; }
+    for (const k of keys) html += '<div class="row"><span class="k">'+k+'</span><span class="v">'+cfg[k]+'</span></div>';
+    html += '</div>';
+  }
+  return html;
+}
+
+function panelLog() {
+  let html = '';
+  for (const bid of BOT_IDS) {
+    html += '<div class="card"><h2 style="color:'+DATA.bots[bid].color+'">'+DATA.bots[bid].label+' — лог</h2>'
+      + '<pre>'+DATA.bots[bid].log.map(l=>l.replace(/</g,'&lt;')).join('\n')+'</pre></div>';
+  }
+  return html;
+}
+
+const PANELS = [["Кривая",panelCurve],["Сделки",panelDeals],["Аналитика",panelAna],["Настройки",panelCfg],["Логи",panelLog]];
+let active = 0;
+
+function render() {
+  document.getElementById('cards').innerHTML =
+    BOT_IDS.map(bid=>card(bid,DATA.bots[bid])).join('');
+  const tm = DATA.total_metrics;
+  document.getElementById('totalpnl').innerHTML =
+    (tm.n ? 'Суммарный PnL: <span class="'+sgn(tm.sum_pnl)+'">'+sgnc(tm.sum_pnl)+fmt(tm.sum_pnl)+'$</span> · сделок '+tm.n : '');
+  const tabs = document.getElementById('tabs');
+  tabs.innerHTML = PANELS.map((p,i)=>'<button class="'+(i===active?'on':'')+'" onclick="setTab('+i+')">'+p[0]+'</button>').join('');
+  document.getElementById('panel').innerHTML = PANELS[active][1]();
+  document.getElementById('updated').textContent = 'обновлено '+DATA.ts;
+}
+function setTab(i){ active=i; render(); }
+
+const ENCPAYLOAD = "v1.Ly/B+cVMWLMajIjdw7WeEg==.evw+muLVMCw5e1z8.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";
+
+
+function b64d(s) {
+  const b = atob(s), out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+async function decryptData(pass) {
+  const parts = ENCPAYLOAD.split('.');
+  if (parts[0] !== 'v1') throw new Error('bad format');
+  const salt = b64d(parts[1]), iv = b64d(parts[2]), ct = b64d(parts[3]);
+  const km = await crypto.subtle.importKey('raw',
+    new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    {name:'PBKDF2', salt: salt, iterations: 150000, hash: 'SHA-256'},
+    km, {name:'AES-GCM', length: 256}, false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv: iv}, key, ct);
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+
+async function unlock() {
+  const pass = document.getElementById('pass').value;
+  const err = document.getElementById('lockerr');
+  try {
+    DATA = await decryptData(pass);
+    document.getElementById('lockscreen').style.display = 'none';
+    document.getElementById('app').style.display = '';
+    render();
+  } catch (e) {
+    err.textContent = 'Неверный пароль или повреждённый файл';
+  }
+}
+document.getElementById('pass').focus();
+
+</script>
+</div></body></html>
