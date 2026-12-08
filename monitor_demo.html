@@ -162,7 +162,7 @@ function panelAna() {
     html += '<div class="card"><h2>По монетам — '+DATA.bots[bid].label+'</h2><div class="scrollx"><table>'
       + '<tr><th>монета</th><th>сделок</th><th>win%</th><th>PnL $</th><th>PF</th></tr>';
     for (const s of bs) {
-      html += '<tr><td>'+s.symbol+'</td><td>'+s.n+'</td><td>'+fmt(s.win_pct,1)+'%'</n+'      + '<td class="'+sgn(s.sum_pnl)+'">'+sgnc(s.sum_pnl)+fmt(s.sum_pnl)+'</td>'
+      html += '<tr><td>'+s.symbol+'</td><td>'+s.n+'</td><td>'+fmt(s.win_pct,1)+'%' + '<td class="'+sgn(s.sum_pnl)+'">'+sgnc(s.sum_pnl)+fmt(s.sum_pnl)+'</td>'
         + '<td>'+(s.pf===null?'∞':fmt(s.pf))+'</td></tr>';
     }
     html += '</table></div></div>';
